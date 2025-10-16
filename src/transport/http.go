@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -26,7 +27,7 @@ type HTTPool struct {
 	basePath    string // default route
 	mutex       sync.Mutex
 	peers       *cluster.Map
-	httpGetters map[string]*httpGetter // such as http://host/ is key
+	httpClients map[string]*httpClient // such as http://host/ is key
 }
 
 func NewHTTPool(self string) *HTTPool {
@@ -46,22 +47,22 @@ func (p *HTTPool) Set(peers ...string) {
 	defer p.mutex.Unlock()
 	p.peers = cluster.New(defaultReplicas, nil)
 	p.peers.Add(peers...)
-	p.httpGetters = make(map[string]*httpGetter, len(peers))
+	p.httpClients = make(map[string]*httpClient, len(peers))
 
 	for _, peer := range peers {
-		p.httpGetters[peer] = &httpGetter{
+		p.httpClients[peer] = &httpClient{
 			baseURL: peer + p.basePath,
 		}
 	}
 }
 
-func (p *HTTPool) PickPeer(key string) (cluster.PeerGetter, bool) {
+func (p *HTTPool) PickPeer(key string) (cluster.PeerClient, bool) {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 
 	if peer := p.peers.Get(key); peer != "" && peer != p.self {
 		p.Log("Pick peer %s", peer)
-		return p.httpGetters[peer], true
+		return p.httpClients[peer], true
 	}
 
 	return nil, false
@@ -77,8 +78,25 @@ func (p *HTTPool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodPost:
+		contentType := r.Header.Get("Content-Type")
+		body, _ := io.ReadAll(r.Body)
+		if contentType == "application/octet-stream" {
+			req := &cachepb.SetRequest{}
+			err := proto.Unmarshal(body, req)
+			if err != nil {
+				p.Log("protobuf Unmarshal fail")
+			}
+
+			err = group.Set(req.Key, req.Value)
+			if err != nil {
+				http.Error(w, "[Group.Set] fail to Set(%v, %t) %v", http.StatusBadGateway)
+				return
+			}
+			return
+		}
+
 		var data map[string]interface{}
-		if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+		if err := json.Unmarshal(body, &data); err != nil {
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 		}
 
@@ -86,13 +104,11 @@ func (p *HTTPool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for key, value := range data {
 			err := group.Set(key, value)
 			if err != nil {
-				http.Error(w, "[Group.Set] fail to Set(%v, %t) %v", http.StatusBadGateway)
+				p.Log("%v", err)
+				return
 			}
-			p.Log("[Group(uestc).Set] Set(%v, %t) Success", key, value)
+			p.Log("[Group(uestc).Set] Set(%v, %t) Success\n", key, value)
 		}
-
-		// 响应客户端
-		fmt.Fprintf(w, "Received JSON: %+v", data)
 	case http.MethodGet:
 		// GET /{key}
 		key := strings.TrimPrefix(r.URL.Path, "/")
@@ -107,34 +123,38 @@ func (p *HTTPool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		// 如果返回值为空
 		bv := value.ByteSlice()
 		if len(bv) == 0 {
 			http.Error(w, fmt.Sprintf("[Group.Get] Get(%s) not found value", key), http.StatusNotFound)
 			return
 		}
 
-		resp := map[string]string{
-			key: string(value.ByteSlice()),
-		}
-
+		// resp := map[string]string{
+		// 	key: string(bv),
+		// }
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		json.NewEncoder(w).Encode(bv)
+		return
 
 	case http.MethodDelete:
+		return
 	}
 }
 
-type httpGetter struct {
+type httpClient struct {
+	self    string
 	baseURL string
 }
 
-func (h *httpGetter) Get(in *cachepb.GetRequest, out *cachepb.GetResponse) error {
+func (h *httpClient) Get(in *cachepb.GetRequest, out *cachepb.GetResponse) error {
 	u := fmt.Sprintf("%v%v",
 		h.baseURL,
 		url.QueryEscape(in.GetKey()))
 
 	res, err := http.Get(u)
 	if err != nil {
+		log.Printf("[httpClient.Get] err: %v", err)
 		return err
 	}
 	defer res.Body.Close()
@@ -143,13 +163,40 @@ func (h *httpGetter) Get(in *cachepb.GetRequest, out *cachepb.GetResponse) error
 		return fmt.Errorf("server returned: %v", res.StatusCode)
 	}
 
-	bytes, err := io.ReadAll(res.Body)
+	body, _ := io.ReadAll(res.Body)
+	out.Value = body
+
+	return nil
+}
+
+func (h *httpClient) Set(in *cachepb.SetRequest, out *cachepb.SetResponse) error {
+	// 序列化请求
+	data, err := proto.Marshal(in)
+	if err != nil {
+		out.Success = false
+		return fmt.Errorf("failed to marshal request: %v", err)
+	}
+
+	// 发送 POST 请求
+	res, err := http.Post(h.baseURL, "application/octet-stream", bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode != http.StatusOK {
+		out.Success = false
+		return fmt.Errorf("server returned: %v", res.StatusCode)
+	}
+
+	// 读取响应
+	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		return err
 	}
 
-	if err = proto.Unmarshal(bytes, out); err != nil {
-		return fmt.Errorf("decoding response body: %v", err)
+	if err := proto.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("failed to unmarshal response: %v", err)
 	}
 
 	return nil

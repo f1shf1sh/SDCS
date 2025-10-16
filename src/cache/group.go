@@ -6,6 +6,7 @@ import (
 	"log"
 	cachepb "sdcs/api/proto"
 	"sdcs/cluster"
+	"sdcs/db"
 	"sync"
 )
 
@@ -76,31 +77,22 @@ func (g *Group) Get(key string) (ByteView, error) {
 
 func (g *Group) Set(key string, value interface{}) error {
 	if key == "" {
-		return fmt.Errorf("[Group.Set] key is nil")
+		return fmt.Errorf("[Group.Set] key is none")
 	}
 
 	if value == nil {
 		return fmt.Errorf("[Group.Set] value is nil")
 	}
 
-	var data []byte
-
-	switch v := value.(type) {
-	case []byte:
-		data = cloneBytes(v)
-	case string:
-		data = []byte(v)
-	default:
-		b, err := json.Marshal(v)
-		if err != nil {
-			return fmt.Errorf("[Group.Set] fail to set value %v", err)
+	if g.peers != nil {
+		// 查找Key所在的节点
+		if peer, ok := g.peers.PickPeer(key); ok {
+			// 如果节点存在，判断是否是自己的节点
+			return g.setToPeer(peer, key, value)
 		}
-		data = b
 	}
 
-	bv := ByteView{b: data}
-	g.popGroup(key, bv)
-
+	g.setLocally(key, value)
 	return nil
 }
 
@@ -134,21 +126,63 @@ func (g *Group) load(key string) (value ByteView, err error) {
 			if b, err := g.getFromPeer(peer, key); err == nil {
 				return b, nil
 			}
-			log.Println("[cache] Failed to get from peer", err)
+			log.Printf("[cache] Failed to get from peer %v", err)
 		}
 	}
 
 	return g.getLocally(key)
 }
 
-func (g *Group) getFromPeer(peer cluster.PeerGetter, key string) (ByteView, error) {
+func (g *Group) getFromPeer(peer cluster.PeerClient, key string) (ByteView, error) {
 	req := &cachepb.GetRequest{
 		Key: key,
 	}
 	res := &cachepb.GetResponse{}
 	err := peer.Get(req, res)
 	if err != nil {
-		return ByteView{}, nil
+		return ByteView{}, err
 	}
 	return ByteView{b: res.Value}, nil
+}
+
+func (g *Group) setToPeer(peer cluster.PeerClient, key string, value interface{}) error {
+	b, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("failed to marshal value: %v", err)
+	}
+	req := &cachepb.SetRequest{
+		Key:   key,
+		Value: b,
+	}
+
+	res := &cachepb.SetResponse{}
+	err = peer.Set(req, res)
+
+	if err != nil {
+		return fmt.Errorf("[Group.Set] failed to set to peer: %v", err)
+	}
+	return nil
+}
+
+func (g *Group) setLocally(key string, value interface{}) error {
+	var data []byte
+
+	switch v := value.(type) {
+	case string:
+		data = []byte(v)
+	case []byte:
+		data = v
+	case int, int32, int64, float32, float64, bool:
+		data = []byte(fmt.Sprintf("%v", v))
+	default:
+		// 复杂类型（map、struct等）序列化为 JSON
+		b, err := json.Marshal(v)
+		if err != nil {
+			return fmt.Errorf("failed to serialize value: %v", err)
+		}
+		data = b
+	}
+	db.SlowDB[key] = data
+	return nil
+
 }

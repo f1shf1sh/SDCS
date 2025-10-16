@@ -5,10 +5,10 @@ import (
 )
 
 type PeerPicker interface {
-	PickPeer(key string) (peer PeerGetter, ok bool)
+	PickPeer(key string) (peer PeerClient, ok bool)
 }
 
-type PeerGetter interface {
-	// Get(group string, key string) ([]byte, error)
+type PeerClient interface {
 	Get(in *cachepb.GetRequest, out *cachepb.GetResponse) error
+	Set(in *cachepb.SetRequest, out *cachepb.SetResponse) error
 }

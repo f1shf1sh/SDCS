@@ -35,3 +35,19 @@ func (c *Cache) Get(key string) (value ByteView, ok bool) {
 
 	return
 }
+
+func (c *Cache) Del(key string) bool {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+
+	if c.lru == nil {
+		return false
+	}
+
+	// 成功从缓存中删除key - value
+	if c.lru.Del(key) {
+		return true
+	}
+
+	return false
+}

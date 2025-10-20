@@ -70,6 +70,23 @@ func (c *lru) Add(key string, value Value) {
 
 }
 
+func (c *lru) Del(key string) bool {
+	// 删除缓存
+	if ele, ok := c.cache[key]; ok {
+		c.ll.Remove(ele)
+		kv := ele.Value.(*entry)
+		delete(c.cache, kv.key)
+		c.nbytes -= int64(len(kv.key)) + int64(kv.value.Len())
+		if c.OnEvicted != nil {
+			c.OnEvicted(kv.key, kv.value)
+		}
+		return true
+	}
+
+	//没有在缓存中
+	return false
+}
+
 func (c *lru) Len() int {
 	return c.ll.Len()
 }

@@ -92,10 +92,21 @@ func (g *Group) Set(key string, value interface{}) error {
 		}
 	}
 
-	g.setLocally(key, value)
-	return nil
+	return g.setLocally(key, value)
 }
 
+func (g *Group) Del(key string) error {
+	if key == "" {
+		return fmt.Errorf("[Group.Del] key is none")
+	}
+	if g.peers != nil {
+		if peer, ok := g.peers.PickPeer(key); ok {
+			return g.delToPeer(peer, key)
+		}
+	}
+
+	return g.delLocally(key)
+}
 func (g *Group) RegisterPeers(peers cluster.PeerPicker) {
 	if g.peers != nil {
 		panic("RegisterPeers called more than once")
@@ -145,6 +156,32 @@ func (g *Group) getFromPeer(peer cluster.PeerClient, key string) (ByteView, erro
 	return ByteView{b: res.Value}, nil
 }
 
+func (g *Group) delToPeer(peer cluster.PeerClient, key string) error {
+	req := &cachepb.DelRequest{
+		Key: key,
+	}
+	res := &cachepb.DelResponse{}
+	err := peer.Del(req, res)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (g *Group) delLocally(key string) error {
+	// 如果可以从缓存删除，说明一定在内存
+	if g.mainCache.Del(key) {
+		delete(db.SlowDB, key)
+		return nil
+	}
+
+	if _, ok := db.SlowDB[key]; ok {
+		delete(db.SlowDB, key)
+		return nil
+	}
+	return fmt.Errorf("SlowDB[key] is NULL")
+}
+
 func (g *Group) setToPeer(peer cluster.PeerClient, key string, value interface{}) error {
 	b, err := json.Marshal(value)
 	if err != nil {
@@ -184,5 +221,4 @@ func (g *Group) setLocally(key string, value interface{}) error {
 	}
 	db.SlowDB[key] = data
 	return nil
-
 }

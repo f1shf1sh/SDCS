@@ -11,4 +11,5 @@ type PeerPicker interface {
 type PeerClient interface {
 	Get(in *cachepb.GetRequest, out *cachepb.GetResponse) error
 	Set(in *cachepb.SetRequest, out *cachepb.SetResponse) error
+	Del(in *cachepb.DelRequest, out *cachepb.DelResponse) error
 }

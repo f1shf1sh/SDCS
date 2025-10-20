@@ -1,8 +1,7 @@
 syntax = "proto3";
+option go_package = ".";
 
 package cachepb;
-
-option go_package = "cachepb;cachepb";
 
 message GetRequest {
   string key = 1;
@@ -14,14 +13,23 @@ message GetResponse {
 
 message SetRequest {
   string key = 1;
-  string value = 2;
+  bytes value = 2;
 }
 
 message SetResponse {
-  bool success = 1;
+  bytes success = 1;
+}
+
+message DelRequest {
+  string key = 1;
+}
+
+message DelResponse {
+  bytes success = 1;
 }
 
 service GroupCache {
   rpc Get(GetRequest) returns (GetResponse);
   rpc Set(SetRequest) returns (SetResponse);
+  rpc Del(DelRequest) returns (DelResponse);
 }

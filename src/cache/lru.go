@@ -77,9 +77,6 @@ func (c *lru) Del(key string) bool {
 		kv := ele.Value.(*entry)
 		delete(c.cache, kv.key)
 		c.nbytes -= int64(len(kv.key)) + int64(kv.value.Len())
-		if c.OnEvicted != nil {
-			c.OnEvicted(kv.key, kv.value)
-		}
 		return true
 	}
 

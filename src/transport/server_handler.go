@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	cachepb "sdcs/api/proto"
 	"sdcs/cache"
@@ -23,7 +22,7 @@ func handlePost(w http.ResponseWriter, r *http.Request, group *cache.Group) {
 		req := &cachepb.SetRequest{}
 		err := proto.Unmarshal(body, req)
 		if err != nil {
-			log.Fatal("protobuf Unmarshal fail")
+			return
 		}
 
 		// rpc传过来的数据已经被Encode编码

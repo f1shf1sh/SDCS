@@ -2,7 +2,6 @@ package cache
 
 import (
 	"fmt"
-	"log"
 	cachepb "sdcs/api/proto"
 	"sdcs/cluster"
 	"sdcs/db"
@@ -64,7 +63,6 @@ func GetGroup(name string) *Group {
 
 func (g *Group) Get(key string) (util.ByteView, error) {
 	if v, ok := g.mainCache.Get(key); ok {
-		log.Println("[cache] hit")
 		return v, nil
 	}
 
@@ -128,7 +126,6 @@ func (g *Group) load(key string) (value util.ByteView, err error) {
 			if b, err := g.getFromPeer(peer, key); err == nil {
 				return b, nil
 			}
-			log.Printf("[cache] Failed to get from peer %v", err)
 		}
 	}
 

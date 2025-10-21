@@ -10,6 +10,8 @@ import (
 	"sync"
 )
 
+var ENABLE_LOG = "true"
+
 const (
 	defaultBasePath = "/"
 	defaultReplicas = 50
@@ -32,7 +34,9 @@ func NewHTTPool(self string) *HTTPool {
 
 // 服务段日志记录
 func (p *HTTPool) Log(format string, v ...interface{}) {
-	log.Printf("[Server %s] %s", p.self, fmt.Sprintf(format, v...))
+	if ENABLE_LOG == "true" {
+		log.Printf("[Server %s] %s", p.self, fmt.Sprintf(format, v...))
+	}
 }
 
 func (p *HTTPool) Set(peers ...string) {

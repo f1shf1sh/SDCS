@@ -1,0 +1,28 @@
+
+services:
+  node1:
+    build: .
+    container_name: sdcs-node1
+    ports:
+      - "9527:9527"
+    environment:
+      - PORT=9527
+    command: ["/usr/local/bin/sdcs", "--port", "9527", "--config", "/app/config/nodes.json"]
+
+  node2:
+    build: .
+    container_name: sdcs-node2
+    ports:
+      - "9528:9528"
+    environment:
+      - PORT=9528
+    command: ["/usr/local/bin/sdcs", "--port", "9528", "--config", "/app/config/nodes.json"]
+
+  node3:
+    build: .
+    container_name: sdcs-node3
+    ports:
+      - "9529:9529"
+    environment:
+      - PORT=9529
+    command: ["/usr/local/bin/sdcs", "--port", "9529", "--config", "/app/config/nodes.json"]

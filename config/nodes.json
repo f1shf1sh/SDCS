@@ -1,7 +1,7 @@
 {
   "nodes": [
-    "http://localhost:8001",
-    "http://localhost:8002",
-    "http://localhost:8003"
+    "http://node1:9527",
+    "http://node2:9528",
+    "http://node3:9529"
   ]
 }

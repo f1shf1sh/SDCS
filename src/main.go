@@ -11,10 +11,17 @@ import (
 	"sdcs/cache"
 	"sdcs/db"
 	"sdcs/transport"
+	"strings"
+	"time"
 )
 
+type Node struct {
+	HTTPAddr string `json:"http_addr"`
+	GRPCAddr string `json:"grpc_addr"`
+}
+
 type Config struct {
-	Addresses []string `json:"nodes"`
+	Nodes []Node `json:"nodes"`
 }
 
 func loadConfig(path string) (*Config, error) {
@@ -34,16 +41,36 @@ func loadConfig(path string) (*Config, error) {
 	return &config, nil
 }
 
-func startCacheServer(addr string, addrs []string, group *cache.Group) {
-	peers := transport.NewHTTPool(addr)
-	peers.Set(addrs...)
-	group.RegisterPeers(peers)
-	log.Println("cache is running at", addr)
-	log.Fatal(http.ListenAndServe(addr[7:], peers))
+func startHTTPServer(addr string, nodes []Node, group *cache.Group) {
+	pool := transport.NewHTTPool(addr)
+
+	// build map[httpAddr]grpcAddr and initialize hash ring
+	m := make(map[string]string)
+	for _, node := range nodes {
+		if node.HTTPAddr == "" {
+			continue
+		}
+		m[node.HTTPAddr] = node.GRPCAddr
+	}
+
+	// register peers (HTTP address used as the hash key)
+	pool.SetPeers(m)
+	group.RegisterPeers(pool)
+
+	log.Println("[HTTP] Server running on", addr)
+	host := strings.TrimPrefix(strings.TrimPrefix(addr, "http://"), "https://")
+	srv := &http.Server{
+		Addr:         host,
+		Handler:      pool,
+		IdleTimeout:  60 * time.Second,
+		ReadTimeout:  5 * time.Second,
+		WriteTimeout: 5 * time.Second,
+	}
+	log.Fatal(srv.ListenAndServe())
 }
 
 func main() {
-	port := flag.Int("port", 8001, "server listening port")
+	port := flag.Int("port", 9527, "server listening port")
 	configPath := flag.String("config", "", "path to JSON config file")
 	flag.Parse()
 
@@ -65,17 +92,27 @@ func main() {
 			return data, nil
 		}))
 
-	var addr string
-	for _, a := range config.Addresses {
-		if a[len(a)-5:] == fmt.Sprintf(":%d", *port) {
-			addr = a
+	// locate current node by matching HTTP addr suffix with the provided port
+	var httpAddr, grpcAddr string
+	wantSuffix := fmt.Sprintf(":%d", *port)
+	for _, node := range config.Nodes {
+		if strings.HasSuffix(node.HTTPAddr, wantSuffix) {
+			httpAddr = node.HTTPAddr
+			grpcAddr = node.GRPCAddr
 			break
 		}
 	}
 
-	if addr == "" {
-		log.Fatalf("address for port %d not found in config", *port)
+	if httpAddr == "" || grpcAddr == "" {
+		log.Fatalf("node with port %d not found in config", *port)
 	}
 
-	startCacheServer(addr, config.Addresses, group)
+	// start servers
+	go startHTTPServer(httpAddr, config.Nodes, group)
+
+	go func() {
+		transport.StartGRPCServer(grpcAddr, group)
+	}()
+
+	select {}
 }

@@ -2,7 +2,6 @@ package cache
 
 import (
 	"fmt"
-	cachepb "sdcs/api/proto"
 	"sdcs/cluster"
 	"sdcs/db"
 	"sdcs/util"
@@ -24,7 +23,7 @@ type Group struct {
 	name      string
 	getter    Getter
 	mainCache Cache
-	peers     cluster.PeerPicker
+	peers     cluster.PeerPicker // interface
 }
 
 var (
@@ -60,13 +59,75 @@ func GetGroup(name string) *Group {
 
 	return g
 }
+func (g *Group) RegisterPeers(peers cluster.PeerPicker) {
+	if g.peers != nil {
+		panic("RegisterPeers called more than once")
+	}
+	g.peers = peers
+}
 
 func (g *Group) Get(key string) (util.ByteView, error) {
-	if v, ok := g.mainCache.Get(key); ok {
-		return v, nil
+	if g.peers != nil {
+		// 查找Key所在的节点
+		if peer, ok := g.peers.PickPeer(key); ok {
+			return g.getFromPeer(peer, key)
+		}
 	}
 
-	return g.load(key)
+	return g.getLocally(key)
+}
+
+func (g *Group) getFromPeer(peer cluster.PeerClient, key string) (util.ByteView, error) {
+	value, err := peer.Get(key)
+	if err != nil {
+		return util.ByteView{}, err
+	}
+	return util.ByteView{B: value}, nil
+}
+
+func (g *Group) getLocally(key string) (util.ByteView, error) {
+	bytes, err := g.getter.Get(key)
+	if err != nil {
+		return util.ByteView{}, err
+	}
+
+	value := util.ByteView{B: util.CloneBytes(bytes)}
+	g.mainCache.Add(key, value)
+
+	return value, nil
+}
+
+func (g *Group) Del(key string) (util.ByteView, error) {
+	if g.peers != nil {
+		if peer, ok := g.peers.PickPeer(key); ok {
+			return g.delToPeer(peer, key)
+		}
+	}
+
+	return g.delLocally(key)
+}
+
+func (g *Group) delToPeer(peer cluster.PeerClient, key string) (util.ByteView, error) {
+	success, err := peer.Del(key)
+	if err != nil {
+		return util.ByteView{B: success}, err
+	}
+	return util.ByteView{B: success}, nil
+}
+
+func (g *Group) delLocally(key string) (util.ByteView, error) {
+	// 如果可以从缓存删除，说明一定在内存
+	if g.mainCache.Del(key) {
+		delete(db.SlowDB, key)
+		return util.ByteView{B: []byte("1")}, nil
+	}
+
+	if _, ok := db.SlowDB[key]; ok {
+		delete(db.SlowDB, key)
+		return util.ByteView{B: []byte("1")}, nil
+	}
+
+	return util.ByteView{B: []byte("0")}, fmt.Errorf("SlowDB[key] is NULL")
 }
 
 func (g *Group) Set(key string, data []byte) error {
@@ -84,101 +145,8 @@ func (g *Group) Set(key string, data []byte) error {
 	return g.setLocally(key, data)
 }
 
-func (g *Group) Del(key string) error {
-	if key == "" {
-		return fmt.Errorf("[Group.Del] key is none")
-	}
-	if g.peers != nil {
-		if peer, ok := g.peers.PickPeer(key); ok {
-			return g.delToPeer(peer, key)
-		}
-	}
-
-	return g.delLocally(key)
-}
-func (g *Group) RegisterPeers(peers cluster.PeerPicker) {
-	if g.peers != nil {
-		panic("RegisterPeers called more than once")
-	}
-	g.peers = peers
-}
-
-func (g *Group) popGroup(key string, value util.ByteView) {
-	g.mainCache.Add(key, value)
-}
-
-func (g *Group) getLocally(key string) (util.ByteView, error) {
-	bytes, err := g.getter.Get(key)
-	if err != nil {
-		return util.ByteView{}, err
-	}
-
-	value := util.ByteView{B: util.CloneBytes(bytes)}
-	g.popGroup(key, value)
-
-	return value, nil
-}
-
-// If it is cached on other nodes, get it from other nodes
-func (g *Group) load(key string) (value util.ByteView, err error) {
-	if g.peers != nil {
-		if peer, ok := g.peers.PickPeer(key); ok {
-			if b, err := g.getFromPeer(peer, key); err == nil {
-				return b, nil
-			}
-		}
-	}
-
-	return g.getLocally(key)
-}
-
-func (g *Group) getFromPeer(peer cluster.PeerClient, key string) (util.ByteView, error) {
-	req := &cachepb.GetRequest{
-		Key: key,
-	}
-	res := &cachepb.GetResponse{}
-	err := peer.Get(req, res)
-	if err != nil {
-		return util.ByteView{}, err
-	}
-	return util.ByteView{B: res.Value}, nil
-}
-
-func (g *Group) delToPeer(peer cluster.PeerClient, key string) error {
-	req := &cachepb.DelRequest{
-		Key: key,
-	}
-	res := &cachepb.DelResponse{}
-	err := peer.Del(req, res)
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
-func (g *Group) delLocally(key string) error {
-	// 如果可以从缓存删除，说明一定在内存
-	if g.mainCache.Del(key) {
-		delete(db.SlowDB, key)
-		return nil
-	}
-
-	if _, ok := db.SlowDB[key]; ok {
-		delete(db.SlowDB, key)
-		return nil
-	}
-	return fmt.Errorf("SlowDB[key] is NULL")
-}
-
 func (g *Group) setToPeer(peer cluster.PeerClient, key string, data []byte) error {
-	req := &cachepb.SetRequest{
-		Key:   key,
-		Value: data,
-	}
-
-	res := &cachepb.SetResponse{}
-	err := peer.Set(req, res)
-
+	err := peer.Set(key, data)
 	if err != nil {
 		return err
 	}
@@ -186,8 +154,9 @@ func (g *Group) setToPeer(peer cluster.PeerClient, key string, data []byte) erro
 }
 
 func (g *Group) setLocally(key string, data []byte) error {
-
 	db.SlowDB[key] = data
-	return nil
+	value := util.ByteView{B: util.CloneBytes(data)}
+	g.mainCache.Add(key, value)
 
+	return nil
 }

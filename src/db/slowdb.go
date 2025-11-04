@@ -1,6 +1,9 @@
 package db
 
-// byte保存TypedValue json序列化数据
+/*
+使用全局字典模拟数据库，用于保存和查询数据
+*/
+
 var SlowDB map[string][]byte
 
 func init() {

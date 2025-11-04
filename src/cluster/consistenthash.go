@@ -28,7 +28,7 @@ func New(replicas int, fn Hash) *Map {
 	return m
 }
 
-func (m *Map) Add(keys ...string) {
+func (m *Map) HashAdd(keys ...string) {
 	for _, key := range keys {
 		for i := 0; i < m.replicas; i++ {
 			hash := int(m.hash([]byte(strconv.Itoa(i) + key)))
@@ -36,10 +36,11 @@ func (m *Map) Add(keys ...string) {
 			m.hashMap[hash] = key
 		}
 	}
+	sort.Ints(m.keys) // sort keys after adding
 }
 
 // Get gets the closest item in the hash to the provided key.
-func (m *Map) Get(key string) string {
+func (m *Map) HashGet(key string) string {
 	if len(m.keys) == 0 || len(key) == 0 {
 		return ""
 	}

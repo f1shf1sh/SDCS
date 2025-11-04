@@ -28,7 +28,7 @@ message DelResponse {
   bytes success = 1;
 }
 
-service GroupCache {
+service CacheService {
   rpc Get(GetRequest) returns (GetResponse);
   rpc Set(SetRequest) returns (SetResponse);
   rpc Del(DelRequest) returns (DelResponse);

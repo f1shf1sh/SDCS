@@ -313,9 +313,8 @@ const file_cachepb_proto_rawDesc = "" +
 	"DelRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\"'\n" +
 	"\vDelResponse\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\fR\asuccess2\xa2\x01\n" +
-	"\n" +
-	"GroupCache\x120\n" +
+	"\asuccess\x18\x01 \x01(\fR\asuccess2\xa4\x01\n" +
+	"\fCacheService\x120\n" +
 	"\x03Get\x12\x13.cachepb.GetRequest\x1a\x14.cachepb.GetResponse\x120\n" +
 	"\x03Set\x12\x13.cachepb.SetRequest\x1a\x14.cachepb.SetResponse\x120\n" +
 	"\x03Del\x12\x13.cachepb.DelRequest\x1a\x14.cachepb.DelResponseB\x03Z\x01.b\x06proto3"
@@ -342,12 +341,12 @@ var file_cachepb_proto_goTypes = []any{
 	(*DelResponse)(nil), // 5: cachepb.DelResponse
 }
 var file_cachepb_proto_depIdxs = []int32{
-	0, // 0: cachepb.GroupCache.Get:input_type -> cachepb.GetRequest
-	2, // 1: cachepb.GroupCache.Set:input_type -> cachepb.SetRequest
-	4, // 2: cachepb.GroupCache.Del:input_type -> cachepb.DelRequest
-	1, // 3: cachepb.GroupCache.Get:output_type -> cachepb.GetResponse
-	3, // 4: cachepb.GroupCache.Set:output_type -> cachepb.SetResponse
-	5, // 5: cachepb.GroupCache.Del:output_type -> cachepb.DelResponse
+	0, // 0: cachepb.CacheService.Get:input_type -> cachepb.GetRequest
+	2, // 1: cachepb.CacheService.Set:input_type -> cachepb.SetRequest
+	4, // 2: cachepb.CacheService.Del:input_type -> cachepb.DelRequest
+	1, // 3: cachepb.CacheService.Get:output_type -> cachepb.GetResponse
+	3, // 4: cachepb.CacheService.Set:output_type -> cachepb.SetResponse
+	5, // 5: cachepb.CacheService.Del:output_type -> cachepb.DelResponse
 	3, // [3:6] is the sub-list for method output_type
 	0, // [0:3] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name

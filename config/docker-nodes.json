@@ -1,0 +1,16 @@
+{
+  "nodes": [
+    {
+      "http_addr": "http://node1:9527", 
+      "grpc_addr": "node1:10001"
+    },
+    {
+      "http_addr": "http://node2:9528", 
+      "grpc_addr": "node2:10002"
+    },
+    {
+      "http_addr": "http://node3:9529", 
+      "grpc_addr": "node3:10003"
+    }
+  ]
+}

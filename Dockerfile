@@ -4,14 +4,16 @@ FROM ubuntu:20.04
 # 换源为清华源
 RUN sed -i 's|archive.ubuntu.com|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list \
     && apt-get update \
-    && apt-get install -y wget git build-essential curl jq \
+    && apt-get install -y wget build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 # 安装 Go
-ENV GO_VERSION=1.25.0
-RUN wget https://dl.google.com/go/go${GO_VERSION}.linux-arm64.tar.gz \
-    && tar -C /usr/local -xzf go${GO_VERSION}.linux-arm64.tar.gz \
-    && rm go${GO_VERSION}.linux-arm64.tar.gz
+ARG GO_VERSION=1.25.0
+ARG GOARCH=arm64
+
+RUN wget https://dl.google.com/go/go${GO_VERSION}.linux-${GOARCH}.tar.gz && \
+    tar -C /usr/local -xzf go${GO_VERSION}.linux-${GOARCH}.tar.gz && \
+    rm go${GO_VERSION}.linux-${GOARCH}.tar.gz
 
 ENV PATH=$PATH:/usr/local/go/bin \
     GOPROXY=https://goproxy.cn,direct \

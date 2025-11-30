@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"sdcs/cache"
 	"sdcs/db"
 	"sdcs/transport"
 	"strings"
-	"time"
+
+	"github.com/valyala/fasthttp"
 )
 
 type Node struct {
@@ -59,14 +59,10 @@ func startHTTPServer(addr string, nodes []Node, group *cache.Group) {
 
 	log.Println("[HTTP] Server running on", addr)
 	host := strings.TrimPrefix(strings.TrimPrefix(addr, "http://"), "https://")
-	srv := &http.Server{
-		Addr:         host,
-		Handler:      pool,
-		IdleTimeout:  60 * time.Second,
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: 5 * time.Second,
+
+	if err := fasthttp.ListenAndServe(host, pool.ServeFastHTTP); err != nil {
+		log.Fatalf("failed to start fasthttp server: %v", err)
 	}
-	log.Fatal(srv.ListenAndServe())
 }
 
 func main() {

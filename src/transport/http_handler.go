@@ -3,23 +3,25 @@ package transport
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
 	"sdcs/cache"
 	"sdcs/util"
 	"strings"
+
+	"github.com/valyala/fasthttp"
 )
 
-func handlePost(w http.ResponseWriter, r *http.Request, group *cache.Group) {
-	contentType := r.Header.Get("Content-Type")
-	body, _ := io.ReadAll(r.Body)
+func handlePost(ctx *fasthttp.RequestCtx, group *cache.Group) {
+	contentType := string(ctx.Request.Header.Peek("Content-Type"))
+	body := ctx.PostBody()
 
 	switch contentType {
 	case "application/json":
 		var data map[string]interface{}
 		if err := json.Unmarshal(body, &data); err != nil {
-			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			ctx.SetStatusCode(fasthttp.StatusBadRequest)
+			ctx.SetBodyString("invalid JSON")
+			return
 		}
 
 		for key, value := range data {
@@ -31,47 +33,49 @@ func handlePost(w http.ResponseWriter, r *http.Request, group *cache.Group) {
 			}
 		}
 	}
-
 }
 
-func handleGet(w http.ResponseWriter, r *http.Request, group *cache.Group) {
-	key := strings.TrimPrefix(r.URL.Path, "/")
+func handleGet(ctx *fasthttp.RequestCtx, group *cache.Group) {
+	key := strings.TrimPrefix(string(ctx.Path()), "/")
 	if key == "" {
-		http.Error(w, "key required in path", http.StatusBadRequest)
+		ctx.SetStatusCode(fasthttp.StatusBadRequest)
+		ctx.SetBodyString("key required in path")
 		return
 	}
 
 	encode_byte, err := group.Get(key)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("GET /%s Failed: %v", key, err), http.StatusNotFound)
+		ctx.SetStatusCode(fasthttp.StatusNotFound)
+		ctx.SetBodyString(fmt.Sprintf("GET /%s Failed: %v", key, err))
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	ctx.Response.Header.Set("Content-Type", "application/json")
 	decoded, err := util.Decode(encode_byte.B)
 	if err != nil {
 		// 解码失败
-		http.Error(w, "Decode json Failed", http.StatusBadRequest)
+		ctx.SetStatusCode(fasthttp.StatusBadRequest)
+		ctx.SetBodyString("Decode json Failed")
 		return
 	}
-	// 解码成功：说明是本地原始数据
 	json, _ := util.EncodeKV(key, decoded)
-	w.Write(json)
+	ctx.SetBody(json)
 }
 
-func handleDelete(w http.ResponseWriter, r *http.Request, group *cache.Group) {
+func handleDelete(ctx *fasthttp.RequestCtx, group *cache.Group) {
 	// DELETE
-	key := strings.TrimPrefix(r.URL.Path, "/")
+	key := strings.TrimPrefix(string(ctx.Path()), "/")
 	if key == "" {
-		http.Error(w, "key required in path", http.StatusBadRequest)
+		ctx.SetStatusCode(fasthttp.StatusBadRequest)
+		ctx.SetBodyString("key required in path")
 		return
 	}
 	success, err := group.Del(key)
 	if err != nil {
-		w.WriteHeader(http.StatusOK)
-		w.Write(success.B)
+		ctx.SetStatusCode(fasthttp.StatusOK)
+		ctx.SetBody(success.B)
 	} else {
-		w.WriteHeader(http.StatusOK)
-		w.Write(success.B)
+		ctx.SetStatusCode(fasthttp.StatusOK)
+		ctx.SetBody(success.B)
 	}
 }

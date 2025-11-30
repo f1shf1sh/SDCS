@@ -3,14 +3,15 @@ package transport
 import (
 	"fmt"
 	"log"
-	"net/http"
 	"sdcs/cache"
 	"sdcs/cluster"
 	"strings"
 	"sync"
+
+	"github.com/valyala/fasthttp"
 )
 
-var ENABLE_LOG = "false"
+var ENABLE_LOG = "true"
 
 const (
 	defaultBasePath = "/"
@@ -69,7 +70,6 @@ func (p *HTTPool) SetPeers(nodes map[string]string) {
 func (p *HTTPool) getGRPCClient(httpAddr string) (*GRPCClient, error) {
 	p.mutex.RLock()
 	client, ok := p.grpcClients[httpAddr]
-
 	p.mutex.RUnlock()
 	if ok {
 		return client, nil
@@ -104,22 +104,22 @@ func (p *HTTPool) PickPeer(key string) (cluster.PeerClient, bool) {
 
 }
 
-func (p *HTTPool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, p.basePath) {
-		panic("HTTPPool serving unexpected path: " + r.URL.Path)
+func (p *HTTPool) ServeFastHTTP(ctx *fasthttp.RequestCtx) {
+	if !strings.HasPrefix(string(ctx.Path()), p.basePath) {
+		panic("HTTPPool serving unexpected path: " + string(ctx.Path()))
 	}
-	p.Log("%s %s", r.Method, r.URL.Path)
+	p.Log("%s %s", string(ctx.Method()), string(ctx.Path()))
 	group := cache.GetGroup("SlowDB")
 
-	switch r.Method {
-	case http.MethodPost:
+	switch string(ctx.Method()) {
+	case "POST":
 		// POST
-		handlePost(w, r, group)
-	case http.MethodGet:
+		handlePost(ctx, group)
+	case "GET":
 		// GET
-		handleGet(w, r, group)
-	case http.MethodDelete:
+		handleGet(ctx, group)
+	case "DELETE":
 		// DELETE
-		handleDelete(w, r, group)
+		handleDelete(ctx, group)
 	}
 }

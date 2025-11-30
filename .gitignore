@@ -4,4 +4,6 @@ sdcs-testsuit
 tests
 protoc-*
 bin
+*.bak
+sdcs-test.sh
 .DS_Store
